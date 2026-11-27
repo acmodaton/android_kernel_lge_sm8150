@@ -1,102 +1,35 @@
-# SukiSU Ultra Migration (LM-V500N / flash variant)
+# SukiSU Nova 迁移分支报告
 
-This branch migrates the kernel from **KernelSU-Next + SUSFS + susfs4ksu** to
-**SukiSU Ultra (builtin branch)** — a pure KernelSU permission system with
-**no SUSFS and no KPM**.
+本分支把内核的 root 方案从 **KernelSU-Next + SUSFS** 换成内置的 **SukiSU Nova `builtin`** 源码，目标是一套纯权限系统：不启用 SUSFS、不启用 KPM。Ultra → Nova 是同一次改名（v3.0.0），源码同源。
 
-Target device: **LG V50 (LM-V500N)** → `flash` variant.
+## 提交记录
 
-## Why this migration
-
-The previous KernelSU-Next was pinned to an intermediate commit
-(`aa12c9b`, 2025-07, between v3.1 and v3.2) on the `next-susfs-experimental`
-branch. No matching manager client exists for that in-between state. SukiSU
-Ultra has a clean versioning scheme (`KSU_VERSION` derived from the latest
-GitHub release), so the manager matches reliably.
-
-## Commits (footprints)
-
-1. `refactor(ksu): replace KernelSU-Next+SUSFS with SukiSU Ultra (builtin)`
-   — vendor SukiSU, drop old submodules, keep hooks, update CI, add configs
-2. `docs: add SukiSU migration notes` — this file
-
-## What changed
-
-| Item | Before | After |
+| # | 提交 | 要点 |
 |---|---|---|
-| Root source | `sidex15/KernelSU-Next` (submodule) | `SukiSU-Ultra/SukiSU-Ultra` builtin (vendored in `KernelSU/`) |
-| SUSFS | `susfs4ksu` submodule + `fs/susfs.c` + 23 files | disabled (`CONFIG_KSU_SUSFS=n`), source left inert |
-| KPM | n/a | disabled (`CONFIG_KPM=n`) |
-| Hook | `CONFIG_KSU_TAMPER_SYSCALL_TABLE=y` | manual hook (old syscall-table symbol removed) |
-| Device optimizations | preserved | **preserved** (LMK, touch, LTS updates untouched) |
+| 1 | `7c391827` 核心迁移 | 内置 SukiSU builtin 源码（176 文件）；移除 KernelSU / susfs4ksu 子模块引用；保留原有 hook 插桩；改 CI；调 defconfig |
+| 2 | `68f342ce` CI 防覆盖 | 内置源码存在时跳过外部 clone，防止旧逻辑把内置源码覆盖掉 |
+| 3 | `99ea1675` CI 仓库名 | fallback 地址指向 SukiSU-Nova |
+| 4 | `203182f8` 回退 | 早前给两个 defconfig 试配过容器参数和 ADBROOT；为对全部变体采用统一口径，先把它们退回原始基线 |
+| 5 | `ef033912` 统一口径 | 16 个 dragon defconfig 的 KernelSU 段统一写法 |
 
-## Why the SUSFS source was NOT deleted
+## 实现要点
 
-A naive "delete all SUSFS code" was evaluated and rejected:
+- **源码来源**：`builtin` 分支，176 个文件；与上游逐文件比对，仅缺两个编辑器配置项。经 `drivers/kernelsu` 软链接入编译。
+- **Hook**：内核原有的 12 处插桩一行未改；SukiSU 的处理函数签名与之匹配。LSM hook 由 builtin 源码自带，随 `CONFIG_KSU` 一并生效。
+- **SUSFS**：源码保留，靠 `CONFIG_KSU_SUSFS` 条件编译排除。该符号在 Kconfig 里默认 `y`，defconfig 必须显式写 `not set` 才关得住——早期漏写就实测出过 `SUSFS=y`。逐个 revert 会大量冲突，故不删源码。
+- **TAMPER 符号**：必须保持未定义——插桩用 `!defined(...)` 判断，定义它反而会关掉 manual hook。它与 `TRY_UMOUNT`、`SUS_MEMFD` 在当前 Kconfig 里都已无定义，写 `not set` 只是显式声明，无编译影响。
+- **SUS_MEMFD**：上游 2026-07-03 的独立提交只给 4 个 docker 变体加过，原配置因此参差；本次统一补齐。
 
-- The 141 SUSFS references outside `fs/susfs.c` are **all** inside
-  `#ifdef CONFIG_KSU_SUSFS` blocks (verified: 0 bare references).
-- `fs/susfs.c` is gated solely by `obj-$(CONFIG_KSU_SUSFS) += susfs.o`
-  in `fs/Makefile`.
-- Therefore `CONFIG_KSU_SUSFS=n` excludes every SUSFS line at compile time —
-  functionally identical to deletion, but without risking the embedded
-  logic rewrites in `fs/namei.c` etc. and without dropping the 4.14.349→355
-  LTS security updates mixed into those files.
-- Attempting to `git revert` the 112 SUSFS/KSU commits produced 81 conflicts
-  (version ping-pong v1.5.2→v2.3 and Revert pairs), confirming the config-gate
-  approach is the correct one.
+## 验证
 
-## Compatibility verified
+- `make` 抽样：非 ksu 变体展开为 `# CONFIG_KSU is not set`；ksu 变体为 `CONFIG_KSU=y`、`# CONFIG_KSU_SUSFS is not set`、`# CONFIG_KPM is not set`。
+- 删掉 TAMPER 行后的 `.config` 与原版逐字节一致。
+- 插桩调用的函数签名已逐个核对，无需改动插桩。
 
-SukiSU provides every function the existing in-tree hook stubs call, with
-matching signatures:
+## 构建入口
 
-`ksu_handle_execveat`, `ksu_handle_faccessat`, `ksu_handle_stat`,
-`ksu_handle_sys_read`, `ksu_handle_input_handle_event`, `ksu_handle_sys_reboot`,
-`ksu_handle_setresuid`.
+CI 的 `build_kernel_docker_quick.sh` 只调用 `*_docker_defconfig`；非 docker 变体走各自的 `build_*.sh`。
 
-So the existing stubs in `fs/exec.c`, `fs/open.c`, `fs/stat.c`,
-`fs/read_write.c`, `drivers/input/input.c`, `kernel/reboot.c` are kept as-is
-and now call SukiSU's implementation. `drivers/kernelsu` symlink and the
-`drivers/Makefile` / `drivers/Kconfig` hooks are unchanged.
+## 客户端
 
-`make vendor/dragon_ksu_flash_docker_defconfig` was verified to parse cleanly
-and yield: `CONFIG_KSU=y`, `CONFIG_KSU_FEATURE_ADBROOT=y`,
-`# CONFIG_KPM is not set`, `# CONFIG_KSU_SUSFS is not set`.
-
-## Droidspaces / Docker container config
-
-Both `dragon_flash_defconfig` and `dragon_ksu_flash_docker_defconfig` were
-topped up with the container options Droidspaces requires on top of the
-existing Docker base:
-
-- Enabled: `SYSVIPC`, `POSIX_MQUEUE`, `CGROUP_DEVICE`, `CGROUP_PIDS`,
-  `USER_NS`, `PID_NS`, `IPC_NS`, `DEVTMPFS`, `NF_TABLES`, `IP6_NF_NAT`,
-  `BTRFS_FS`(+POSIX_ACL), `NETFILTER_XT_MATCH_ADDRTYPE/IPVS`.
-- `MEMCG` intentionally left off: 6GB RAM, no `--memory` limit needed; this
-  also keeps Simple LMK valid (`requires MEMCG=n, PSI=n`), so the LMK was
-  left unchanged.
-
-Remaining (non-fatal) Droidspaces warning: `--memory`/`--cpus` limits need
-`MEMCG`/`CFS_BANDWIDTH`, which are deliberately disabled here.
-
-## Build
-
-```bash
-./build_kernel_docker_quick.sh --variant flash --ksu --jobs 24
-```
-
-- `--ksu` selects `vendor/dragon_ksu_flash_docker_defconfig` (the SukiSU build).
-- CI workflow change (skip old KSU clone step when `KernelSU/` is vendored) is
-  provided separately in `0003-workflow-optional.patch` — it requires the `workflow`
-  scope to push, so apply it manually after pushing this commit.
-
-## Manager / client matching
-
-- Kernel provides `KSU_VERSION` from the SukiSU versioning scheme
-  (builtin branch, currently v3.0.0 line).
-- Use the **SukiSU Ultra manager** app matching that version. SukiSU-Ultra
-  and SukiSU-Nova share the v3.0.0 (2026-11-15) release line.
-- After flashing, verify in the manager that root is active and the reported
-  KSU version matches; no more "manager not found" mismatch as with the old
-  pinned KernelSU-Next commit.
+版本号由 SukiSU 的版本机制生成，release 发布在 `SukiSU-Nova/SukiSU-Nova`。管理器是否匹配未在本环境核实。
