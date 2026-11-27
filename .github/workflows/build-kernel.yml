@@ -39,7 +39,7 @@ on:
       ksu-repo:
         description: 'KernelSU repository (only used if KernelSU dir is missing)'
         required: false
-        default: 'https://github.com/SukiSU-Ultra/SukiSU-Ultra'
+        default: 'https://github.com/SukiSU-Nova/SukiSU-Nova'
       ksu-branch:
         description: 'KernelSU branch (only used if KernelSU dir is missing)'
         required: false
