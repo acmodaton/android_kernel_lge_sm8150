@@ -171,6 +171,14 @@ static inline void *ksu_kvmalloc_array(size_t n, size_t size, gfp_t flags)
 #define kvfree ksu_kvfree
 #endif
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 1, 0)
+static inline void *ksu_kvcalloc(size_t n, size_t size, gfp_t flags)
+{
+    return kvmalloc_array(n, size, flags | __GFP_ZERO);
+}
+#define kvcalloc ksu_kvcalloc
+#endif
+
 // for supercalls.c fd install tw
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 7, 0)
 #ifndef TWA_RESUME
@@ -277,7 +285,7 @@ __weak void groups_sort(struct group_info *group_info)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 #define KSU_CAN_USE_CPU_SPOOF
 #endif
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 #define KSU_CAN_USE_KPM
 #endif
 
