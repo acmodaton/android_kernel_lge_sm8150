@@ -285,6 +285,19 @@ __weak void groups_sort(struct group_info *group_info)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 #define KSU_CAN_USE_CPU_SPOOF
 #endif
+/*
+ * Local note (sukisu-migration): KPM gate raised 4.4 -> 5.10.
+ *
+ * Upstream keeps KSU_CAN_USE_KPM at >= 4.4, and KPM itself carries legacy
+ * adaptations (task_struct.pids[] below 4.19, the ksu_access_ok() compat
+ * macro), so KPM is not inherently 5.10+. The "5.10+" wording above is
+ * inherited from the CPU spoof block and does not match KPM's own gate.
+ *
+ * This tree raises the gate as a policy choice: the goal is a pure SukiSU
+ * permission system without KPM, and v3.0.0 leaves bare access_ok() and
+ * kvcalloc() unguarded on 4.14. Disabling KPM avoids carrying those
+ * unresolved backports.
+ */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 #define KSU_CAN_USE_KPM
 #endif
