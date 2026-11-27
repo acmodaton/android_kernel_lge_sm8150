@@ -37,13 +37,13 @@ on:
           - Both
         default: Exclude
       ksu-repo:
-        description: 'KernelSU Next repository (if not using default)'
+        description: 'KernelSU repository (only used if KernelSU dir is missing)'
         required: false
-        default: 'https://github.com/sidex15/KernelSU-Next'
+        default: 'https://github.com/SukiSU-Ultra/SukiSU-Ultra'
       ksu-branch:
-        description: 'KernelSU Next branch (if not using default)'
+        description: 'KernelSU branch (only used if KernelSU dir is missing)'
         required: false
-        default: 'legacy-susfs-v2'
+        default: 'builtin'
       build:
         description: 'Output format'
         required: false
@@ -155,9 +155,14 @@ jobs:
           chmod +x antman
           ./antman -S
 
-      - name: Git Clone KernelSU Next Fork
+      - name: Ensure KernelSU source present
         run: |
-          git clone --depth 1 --branch ${{ inputs.ksu-branch }} ${{ inputs.ksu-repo }} KernelSU
+          if [ ! -d KernelSU/kernel ]; then
+            echo "KernelSU source missing, cloning fallback..."
+            git clone --depth 1 --branch ${{ inputs.ksu-branch }} ${{ inputs.ksu-repo }} KernelSU
+          else
+            echo "KernelSU source already vendored (SukiSU Ultra), skipping clone."
+          fi
 
       - name: Git Clone AnyKernel3/Magisk kernel installer
         run: |
